@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "member",
     "transaction",
     "ledger",
+    "monitoring",
     "drf_standardized_errors",
     'django_filters',
 ]

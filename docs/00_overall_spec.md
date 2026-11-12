@@ -3,7 +3,7 @@
 > 版本：v0.1　範圍：純內部帳本（模擬），預留通往「測試鏈入金/出金」的升級路徑
 >
 > 本檔為整個專案的總覽地圖，各模組細部規格見對應子檔：
-> `01-1_currency_spec.md`、`02-1_member_wallet_spec.md`、`03-1_order_spec.md`、`04-1_matching_engine_spec.md`、`05-1_settlement_spec.md`、`06-1_deposit_withdraw_spec.md`、`07-1_logging_audit_spec.md`、`08-1_kyc_spec.md`、`09-1_permission_spec.md`；範圍二（測試鏈）：`01-2`、`02-2`、`06-2`、`07-2`。
+> `01-1_currency_spec.md`、`02-1_member_wallet_spec.md`、`03-1_order_spec.md`、`04-1_matching_engine_spec.md`、`05-1_settlement_spec.md`、`06-1_deposit_withdraw_spec.md`、`07-1_logging_audit_spec.md`、`08-1_kyc_spec.md`、`09-1_permission_spec.md`、`10-1_transaction_monitoring_spec.md`；範圍二（測試鏈）：`01-2`、`02-2`、`06-2`、`07-2`。
 
 ---
 
@@ -151,6 +151,7 @@ Python / Django 5.2 / Django REST Framework / Celery / Redis / PostgreSQL。
 | `ledger`      | 帳本流水、入出金紀錄（稽核） | `LedgerEntryModel`、`DepositWithdrawModel` | `07-1`（範圍二：`07-2`）                       |
 | `member`      | 用戶、個人資料、錢包帳本     | `UserProfileModel`、`WalletModel`          | `02-1`（範圍二：`02-2`）、入出金端點見 `06-1`  |
 | `transaction` | 訂單、撮合、成交             | `OrderModel`、`TransactionModel`           | `03-1`、`04-1`、`05-1`（範圍二無變更）         |
+| `monitoring`  | 交易監控、可疑交易案件（AML/KYT） | `SuspiciousScenarioModel`、`SuspiciousRuleModel`、`SuspiciousCaseModel` | `10-1`                       |
 
 `ledger` 為稽核層：每次錢包餘額變動皆須在同一原子交易內補寫一筆不可變的 `LedgerEntryModel`。入金/出金的業務紀錄 `DepositWithdrawModel` 亦歸於此模組（架構決策見 `07-1_logging_audit_spec.md`）。
 
@@ -161,12 +162,13 @@ common  ←─── 所有模組皆依賴（時間戳記、工具函式）
 currency ←── ledger / member / transaction 皆需指定幣別
 ledger  ←─── member、transaction 在業務函式中寫入帳本流水（import LedgerEntryModel）
 member  ←─── transaction（下單需檢查並凍結錢包餘額）
+transaction / member / currency ←─── monitoring（成交時比對可疑樣態，讀成交/等級/匯率；在依賴鏈最上層，被成交路徑呼叫、不被下層 import）
 ```
 
 完整層次（單向依賴）：
 
 ```
-common ← currency ← ledger ← member ← transaction
+common ← currency ← ledger ← member ← transaction ← monitoring
 ```
 
 ### 5. 技術約束與注意事項

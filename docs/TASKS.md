@@ -17,7 +17,7 @@
 
 ---
 
-## 目前進度（最後更新：**✅ KYC-B / B2 分級額度完成——全套測試綠。出金分級額度(法幣計價、參考法幣 `LegalTenderModel`＋各幣 `fiat_rate` 皆管理者維護、自然日、帳本累計、未設匯率不可出金、approve 由審核人員核給等級)全部到位。下一步:交易分級額度——把 `kyc_tier` 延伸到下單的每日交易額度(見下方 KYC-B「接續」),設計決策待定。**）
+## 目前進度（最後更新：**✅ 交易監控 / 可疑交易（AML/KYT）完成——`monitoring` app 全數實作、`python manage.py test monitoring` 全綠。S22 的 T1(新戶突增)/T2(靜止戶突增) evaluator、成交旁路 Celery 掛鉤、防重送、合規審核端點（summary 依人聚合、`?user=` drill-down、clear/report 批次結案）皆到位。下一步（可選）：S21/S2A 其他情境、admin 註冊、seed 示範資料。**）
 
 當前任務（規格：`08-1` §10.1；里程碑歷史見下方「KYC-B」區塊）：
 
@@ -101,14 +101,14 @@
 ## M5 — 非同步化　〔規格：04-1〕　✅ 完成
 
 - [x] 啟動 Redis（Docker：`docker run -d --name exchange-redis -p 6373:6379 redis:7`）+ Celery worker（`uv run celery -A exchange worker -l info`）
-- [x] 下單改成 `send_to_match_market.delay()`，API 秒回
-- [x] 撮合在 Celery worker 跑（worker log 可見 `send_to_match_market` received/succeeded）
+- [x] 下單改成 `celery_send_to_match_market.delay()`，API 秒回
+- [x] 撮合在 Celery worker 跑（worker log 可見 `celery_send_to_match_market` received/succeeded）
 - [x] 驗證：下單立即回應、背景完成撮合、四錢包正確結算
 
 > 實作重點（給接手者）：
 >
 > - `exchange/__init__.py` 要有 `from .celery import app as celery_app`，否則 web 進程 `.delay()` 找不到 app、task 也不註冊。
-> - `send_to_match_market(order_id)` 是 `@shared_task` 薄包裝，內部呼叫純函式 `match_order(order_id)`；**`match_order` 維持純函式**，單元測試直接呼叫它、不碰 Celery。
+> - `celery_send_to_match_market(order_id)` 是 `@shared_task` 薄包裝，內部呼叫純函式 `match_order(order_id)`；**`match_order` 維持純函式**，單元測試直接呼叫它、不碰 Celery。
 > - **Celery + DB 競態**：`.delay()` 是「立刻送訊息到 broker」，與 DB commit 無關。若在 `transaction.atomic()` 內送，worker 可能在 web 交易 commit 前就撈任務 → `get(order_id)` 抓不到。解法：把 `.delay()` 放在 `with transaction.atomic():` 區塊**之外**（commit 後才送）;此寫法只在「該 atomic 是最外層」時等價於 commit 後（ATOMIC_REQUESTS 目前關閉、create 未被巢狀，成立）。更防呆的寫法是 `transaction.on_commit(...)`。
 > - 注意 `with` 要包住 `serializer.is_valid()`，因為 serializer 內用 `select_for_update()` 鎖錢包查餘額，必須在交易內。
 > - 測試：凡是會 POST 下單（觸發 `.delay()`）的測試 class 要掛 `@override_settings(CELERY_TASK_ALWAYS_EAGER=True, CELERY_TASK_EAGER_PROPAGATES=True)`，讓 task 在進程內同步跑、不漏送到真 broker（已套：test_orders、test_order_create_matching）。**正式環境絕不可開 eager。**
@@ -310,9 +310,10 @@
 - [x] 規格＋測試:`08-1` 分級額度改寫成具體規格;`member/tests/test_kyc_tier.py`(額度內/累計剛好/累計超限 403 餘額不變/跨幣別法幣加總/自然日邊界/Tier2 無上限/未通過先被 KYC 閘門擋/approve 由審核人員核給等級 0/1/2、tier0 已通過但額度 0/未設匯率幣別不可出金);並更新 `test_withdraw.py`、`test_kyc.py`、`ledger/tests/test_deposit_withdraw.py`、`ledger/tests/test_ledger.py` 的出金 setUp 給 kyc_tier=2(免被額度閘門擋)。
 - [x] **（使用者，已完成、全套綠）** `UserProfileModel.kyc_tier`＋migration;`currency` 的 `LegalTenderModel`(code 唯一、enable 條件式唯一約束)＋`CurrencyModel.fiat_rate`;`member/constants.py` `KycTierLevel`＋`KYC_TIER_DAILY_LIMIT`;`WalletViewSet.withdraw` 每日額度閘門(`get_user_total_amount` 用 `Sum(fiat_rate×Abs(delta))`＋`localdate()`;rate=0 擋);`approve` body 帶 `kyc_tier`。
 
-### KYC-B / 交易分級額度【進行中】
+### KYC-B / 交易分級額度 → 轉向「交易監控（KYT）」【已轉向】
 
-把 `kyc_tier` 延伸到**下單**:每日交易額度上限(同一等級、另一道閘門在 `OrderViewSet.create`,B1 布林閘門之後)。設計決策待定(計量對象=下單名目 vs 成交金額、取消退不退、額度來源)。blast radius:只影響經 API 下單的 `test_orders`、`test_order_create_matching`(需給下單用戶 tier);ORM 建單的撮合/併發/取消測試不受影響。
+原本規劃「下單每日交易額度硬上限」。討論後**轉向**：實務上不是「超過額度就即時擋」，而是 AML 的**交易監控**——維護可疑樣態表、成交時比對、命中就產生**待審案件**讓合規覆核，交易本身照常（旁路、不擋）。`kyc_tier` 從「硬額度」變成「可疑門檻」（風險越高門檻越低）。詳見下方獨立里程碑 **M-交易監控 / 可疑交易（AML/KYT）** 與規格 `10-1`。
+
 - [ ] （待評估）**自動定期覆審**：Celery beat 定期掃描已通過但過期者 → 打回 `UNVERIFIED` 並寫 record（複用 `REVERIFY_REQUIRED` 或加 `EXPIRED`）。到期日若週期固定可由「最近 `APPROVED` record 的 `created_at` + 週期」推算，不必存欄位；只有週期依風險分級而異（EDD/RBA）才需在 profile 存 `kyc_next_review_at`。詳見 `08-1` §4.1 備忘。目前 KYC-A 的 `reverify` 是手動觸發，已足夠。
 - [ ] （待評估）**雙人覆核 / 四眼原則（maker-checker、職責分離）**：KYC 核准/拒絕改由「第一人提出 → `PENDING_APPROVAL` 待覆核 → 第二個不同的人確認 → APPROVED/REJECTED」，守衛 `確認者 ≠ 提出者`，防單一 staff 獨力放行詐欺帳號。做法＝插中間狀態 + 確認端點 + 守衛，`KycRecordModel.operator` 已是稽核基礎，不必重寫。偏內控/RBAC，可歸 M-RBAC 或另立里程碑。附帶小控制：staff 不得審自己的 KYC。詳見 `08-1` §5 備忘。KYC-A 先單一 staff 審即可。
 
@@ -335,6 +336,40 @@
 > - **MinIO 是新的基礎設施**：多一個 Docker 容器（同 `exchange-redis` 模式），
 >   Django 端 `django-storages` + `boto3`、S3 相容 endpoint。
 >   **證件照片是全系統最敏感的資料** — bucket 必須私有、絕不可走 public URL，用預簽名 URL 存取。
+
+## M-交易監控 / 可疑交易（AML/KYT）【進階】　〔規格：`10-1_transaction_monitoring_spec.md`〕　✅ 完成（框架 + S22，全套測試綠）
+
+> **「交易分級額度」的正解**：不是「超過額度就擋」，而是 AML 的**交易監控（KYT，認識你的交易）**——
+> 維護一張可疑樣態表、成交時比對、命中就產生**待審案件**讓合規人員覆核，交易本身照常（旁路、不擋）。
+> 門檻**依 `kyc_tier` 分級**（風險越高、門檻越低）。本輪只做**框架 + 一個情境 S22**（新戶／靜止戶突增），
+> 其餘情境（S11–S32）多需外部能力或屬範圍二，見規格 §7 預留表。
+
+**Claude 寫規格＋測試（已完成）：**
+
+- [x] 規格 `docs/10-1_transaction_monitoring_spec.md`（兩層格式；新 `monitoring` app；兩 model；成交 hook；S22 evaluator；覆核端點；§7 全情境 S11–S32 範圍一可行性表）。
+- [x] 測試 `monitoring/tests/test_monitoring.py`（三 model、S22 T1/T2、分級門檻、法幣估值、每命中一列＋防重送、子規則各自啟停、審核端點依人批次結案、端到端撮合觸發＋旁路不擋交易）。
+
+**使用者實作（✅ 已完成，全套測試綠）：**
+
+- [x] 建 `monitoring` app：`INSTALLED_APPS` 加 `"monitoring"`。
+- [x] `monitoring/constants.py`：`MonitorType`(SYSTEM/MANUAL)、`CaseStatus`(PENDING/CLOSED)。是否通報用案件 `reported` 布林欄、不入 constants；子規則代碼 T1/T2 屬資料、亦不入 constants。
+- [x] `monitoring/models.py`：`SuspiciousScenarioModel`(情境:code 唯一、monitor_type、enable)、`SuspiciousRuleModel`(子規則:FK 情境、`(scenario,code)` 唯一、enable、`params` JSON)、`SuspiciousCaseModel`(`case_number` 唯一編號、FK 情境＋子規則、`status` 待審/結案 + `reported` 三態:未決(None)/不需通報(False)/已通報(True)、`ref_type`/`ref_id` 軟參照)；`makemigrations monitoring && migrate`。
+- [x] `monitoring/services.py`：純函式 `evaluate_transaction(transaction)`＋`RULE_EVALUATORS` registry(鍵=`(情境碼,子規則碼)`)＋`evaluate_s22_t1`/`evaluate_s22_t2`（時間契約：`now=transaction.created_at`、買賣雙方各評估、巢狀掃 情境→啟用子規則、依 tier 門檻、法幣估值；每命中一列不聚合，以 `(user,rule,ref_id)` `get_or_create` 防 Celery 重送）。
+- [x] `monitoring/tasks.py`：`@shared_task celery_evaluate_transaction(transaction_id)` 薄殼（重抓 tx → 呼叫 `services.evaluate_transaction`，try/except 吞例外）。
+- [x] `monitoring/views.py` + `urls.py`：`/api/monitoring/case/`（list 依 user 聚合顯示；clear／report 為**集合層批次**動作 body `{user_id,note,rule_id?}` 把該人所有 PENDING 一次結案；合規角色）。
+- [x] `transaction/services.py match_order`：每建一筆 `TransactionModel` 後 `transaction.on_commit(lambda: celery_evaluate_transaction.delay(tx.id))`（commit 後派 Celery 任務、傳 id；旁路絕不擋交易）。
+- [ ] 修正上一項：改為 atomic 內收集成交 id、離開 atomic 後逐筆 `.delay(tx_id)`，派送失敗 try/except 記 log（多 maker 時每筆成交都要被評估；見 10-1 開發方 §2）。
+- [ ] 案件端點改為唯讀（list／retrieve＋summary／clear／report），create／update／delete 回 405（見 10-1 開發方 §4）。
+- [ ] `clear`／`report` 回應含 `updated` 筆數；0 筆 → 404（見 10-1 開發方 §4）。
+- [ ] T2 時間窗改以成交時間 `transaction.created_at` 為基準，含窗口上限（見 10-1 開發方 §3）。
+
+> **設計重點（給接手者）**：
+>
+> - **旁路是鐵則**：監控掛了、交易照樣成立。測試 `test_evaluate_failure_does_not_break_trade` 會 patch `monitoring.services.evaluate_transaction` 拋錯來驗證。所以 hook 要用「模組屬性」呼叫（`from monitoring import services as monitoring_services` → `monitoring_services.evaluate_transaction(tx)`），**不要** `from monitoring.services import evaluate_transaction`，否則 patch 不到。
+> - **tier 的角色轉變**：從「硬性額度上限」變成「可疑門檻」。`tier_threshold` 中 tier2＝`None`＝不監控；tier0 門檻最低。與 B2 出金額度的分級精神一致，但這裡**不擋、只記**。
+> - **法幣估值同 B2**：`quantity × price × quote_currency.fiat_rate` 加總；`fiat_rate<=0` 以 0 計（不貢獻累計）。
+> - **成交是非同步（Celery）**：evaluate 在 worker 撮合流程內跑；測試掛 `CELERY_TASK_ALWAYS_EAGER`。
+> - **下一步（S22 綠後）**：S21（短期密集大量買賣）可比照 S22 加 evaluator；S2A（人工建案）框架已支援（`monitor_type=MANUAL`）。
 
 ## M-日誌與帳本【進階】　〔規格：07-1〕　✅ 全部完成（LedgerEntry + DepositWithdrawModel，測試全綠）
 
@@ -383,7 +418,7 @@
 ## M-結構調整 — 業務邏輯抽到 services.py　✅ 完成（2026-07-15）
 
 **做了什麼**：`match_order`、`cancel_order` 從 `transaction/tasks.py` 搬到新檔 `transaction/services.py`（業務邏輯層）。
-`tasks.py` 現在只放 Celery 進入點 `send_to_match_market`（`@shared_task` 薄殼，轉呼叫 services）。純搬家、不改邏輯，全套測試維持綠燈。
+`tasks.py` 現在只放 Celery 進入點 `celery_send_to_match_market`（`@shared_task` 薄殼，轉呼叫 services）。純搬家、不改邏輯，全套測試維持綠燈。
 
 - [x] 建 `transaction/services.py`（含模組 docstring：分層原則 + 全系統鎖順序 `TradingPair → Order → Wallet`）
 - [x] `tasks.py` / `views.py` / 測試檔 import 全部改指向 services（使用者完成）

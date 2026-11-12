@@ -14,6 +14,7 @@ transaction 的業務邏輯層(service layer)：給 view、tasks、測試呼叫�
 
 from member.models import WalletModel
 from currency.models import TradingPairModel
+from monitoring.tasks import celery_evaluate_transaction
 from transaction.exceptions import OrderNotCancelable
 from .models import OrderModel, TransactionModel
 from .constants import OrderType, OrderStatus
@@ -29,6 +30,7 @@ def match_order(order_id, trading_pair_id):
     2. 找出maker列表
     3. 撮合
     4. 根據成交數量修改狀態
+    5. 檢查是否為可疑交易
     """
     with transaction.atomic():
         # 同一trading_pair的撮合一次只准一個流程。必須在鎖任何訂單之前先拿，
@@ -52,6 +54,7 @@ def match_order(order_id, trading_pair_id):
         # 用總量會把已成交的部分再撮一次
         taker_remaining = taker.waiting_transaction_quantity()
 
+        check_suspicious_transactions = []
         while taker_remaining > 0 and maker_orders:
             maker = maker_orders.popleft()
             maker_remaining = maker.waiting_transaction_quantity()
@@ -76,9 +79,17 @@ def match_order(order_id, trading_pair_id):
             maker.mark_maker_status(matched, maker_remaining)
             WalletModel.objects.release_frozen(maker)
 
+            check_suspicious_transactions.append(new_transaction.id)
+
         taker.mark_taker_status(taker_remaining)
         WalletModel.objects.release_frozen(taker)
-    return 
+
+    for tx_id in check_suspicious_transactions:
+        try:
+            celery_evaluate_transaction.delay(tx_id)
+        except Exception:
+            pass
+    return
 
 def cancel_order(order_id, user):
     """
