@@ -88,7 +88,7 @@ class WalletViewSet(ModelViewSet):
         if withdraw_amount <= 0:
             raise PermissionDenied(f'尚未設定匯率')
         today = timezone.localdate()
-        current_withdraw = LedgerEntryModel.objects.get_user_total_amount(user=self.request.user, reason=ReasonType.WITHDRAW, date_from=today)
+        current_withdraw = LedgerEntryModel.objects.get_user_total_amount(user=self.request.user, reasons=[ReasonType.WITHDRAW], date_from=today)
         if (current_withdraw + withdraw_amount) > daily_withdraw_limit:
             raise PermissionDenied(f'本次出金超過每日出金額度 {daily_withdraw_limit}')
 

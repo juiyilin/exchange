@@ -67,7 +67,7 @@
 | `balance_field` | choices | 動到哪個欄位:`AVAILABLE` / `FROZEN` |
 | `delta` | Decimal(20,2) | 變動量,帶正負號(+ 增、− 減) |
 | `balance_after` | Decimal(20,2) | 該欄位變動後的值(當下快照) |
-| `ref_type` | CharField | 來源事件類型:`order` / `transaction` / `deposit_withdraw` / `manual`。軟參照(純字串),不要 FK(見 §3) |
+| `ref_type` | CharField | 來源事件類型＝來源 model 的 `__class__.__name__`(類別名):`OrderModel` / `TransactionModel` / `DepositWithdrawModel`;無上游來源時 `manual`。軟參照(純字串),不要 FK(見 §3) |
 | `ref_id` | CharField | 來源事件的 id;存 `str(pk)` 即可,不要 FK |
 | `created_at` | DateTime(auto_now_add) | 何時 |
 
@@ -109,7 +109,7 @@
 
 範圍一(模擬):`status` 直接 `DONE`,`tx_hash` / `address` 留空。欄位長度:`tx_hash` 100(以太 66 = `0x` + 64 hex;比特幣 64)、`address` 100(以太 42;比特幣 bech32 上限 90);`varchar(n)` 長度只是約束,不影響儲存空間。
 
-**`DepositWithdrawModel` 不是 append-only**:它有 `status` 會轉移(`PENDING → DONE/FAILED`),是會被更新的業務列,不要像 `LedgerEntryModel` 那樣覆寫 `save()` / `delete()` 去擋更新。`LedgerEntryModel` 用 `ref_type="deposit_withdraw"` + `ref_id=str(該列.id)` 指回對應的 `DepositWithdrawModel`。範圍二(狀態機真的轉移、`tx_hash` 唯一性與冪等、出金失敗的反向分錄)見 `07-2_logging_audit_spec.md`。
+**`DepositWithdrawModel` 不是 append-only**:它有 `status` 會轉移(`PENDING → DONE/FAILED`),是會被更新的業務列,不要像 `LedgerEntryModel` 那樣覆寫 `save()` / `delete()` 去擋更新。`LedgerEntryModel` 用 `ref_type="DepositWithdrawModel"` + `ref_id=str(該列.id)` 指回對應的 `DepositWithdrawModel`。範圍二(狀態機真的轉移、`tx_hash` 唯一性與冪等、出金失敗的反向分錄)見 `07-2_logging_audit_spec.md`。
 
 ### 5. 各業務函式套用點
 
@@ -120,8 +120,8 @@
 | 下單凍結 | `OrderViewSet.transfer_to_frozen`(`transaction/views.py`,已在 `create` 的 atomic 內) | 兩筆 `FREEZE`:`AVAILABLE`(−total)、`FROZEN`(+total) |
 | 撮合結算 | `WalletQuerySet.transfer_asset`(`member/models.py`,在 `match_order` 的 atomic 內) | 四筆 `SETTLE`:買方 base `AVAILABLE`(+)、quote `FROZEN`(−);賣方 base `FROZEN`(−)、quote `AVAILABLE`(+)。收 / 付靠 `balance_field` + 正負區分 |
 | 取消 / 多凍退款 | `WalletQuerySet.release_frozen`(`member/models.py`) | 兩筆:`FROZEN`(−)、`AVAILABLE`(+)。reason 依 `order.status` 決定:CANCELED → `UNFREEZE`、FULLY_FILLED → `REFUND` |
-| 出金 | `WalletViewSet.withdraw`(`member/views.py`,已在 atomic 內) | `DepositWithdrawModel`(direction=WITHDRAW, DONE) + `LedgerEntry`:`WITHDRAW`(`AVAILABLE` −),`ref_type="deposit_withdraw"` |
-| 入金 | `WalletViewSet.deposit`(新增 admin-only action) | `DepositWithdrawModel`(direction=DEPOSIT, DONE) + `LedgerEntry`:`DEPOSIT`(`AVAILABLE` +),`ref_type="deposit_withdraw"` |
+| 出金 | `WalletViewSet.withdraw`(`member/views.py`,已在 atomic 內) | `DepositWithdrawModel`(direction=WITHDRAW, DONE) + `LedgerEntry`:`WITHDRAW`(`AVAILABLE` −),`ref_type="DepositWithdrawModel"` |
+| 入金 | `WalletViewSet.deposit`(新增 admin-only action) | `DepositWithdrawModel`(direction=DEPOSIT, DONE) + `LedgerEntry`:`DEPOSIT`(`AVAILABLE` +),`ref_type="DepositWithdrawModel"` |
 | 交易手續費(進階) | 尚未實作 | `LedgerEntry`:`TRADING_FEE`(見 §7) |
 
 取消與退款共用同一個 `release_frozen`,「這次是 `UNFREEZE` 還是 `REFUND`」依 `order.status` 區分(進到此函式時訂單已是終態:CANCELED 或 FULLY_FILLED)。此行為由測試 `LedgerOnCancelTest` 與 `LedgerOnOverFreezeRefundTest` 分別釘住。
@@ -130,9 +130,9 @@
 
 兩端都在 `WalletViewSet`(`member/views.py`),各自全程 `@transaction.atomic`,在同一個 atomic 內完成「動餘額 + 建 DW 列 + 寫 LedgerEntry」三件事。
 
-**出金** `POST /api/user/wallet/withdraw/`:行為照 `06` §2(鎖錢包、檢查、扣 `available`);通過後建 `DepositWithdrawModel(user=request.user, asset_type, amount=quantity, direction=WITHDRAW, status=DONE)`,再寫 `LedgerEntry(reason=WITHDRAW, balance_field=AVAILABLE, delta=-quantity, balance_after, ref_type="deposit_withdraw", ref_id=str(dw.id))`。
+**出金** `POST /api/user/wallet/withdraw/`:行為照 `06` §2(鎖錢包、檢查、扣 `available`);通過後建 `DepositWithdrawModel(user=request.user, asset_type, amount=quantity, direction=WITHDRAW, status=DONE)`,再寫 `LedgerEntry(reason=WITHDRAW, balance_field=AVAILABLE, delta=-quantity, balance_after, ref_type="DepositWithdrawModel", ref_id=str(dw.id))`。
 
-**入金(admin-only)** `POST /api/user/wallet/deposit/`:做成 `WalletViewSet` 的 `@action(detail=False, methods=['post'])`,`permission_classes=[IsAdminUser]`。body:`{"user_id": <目標用戶>, "asset_type_id": <幣別>, "quantity": "<金額>"}`——入金對象取 body 的 `user_id`,不是 `request.user`。驗證:`quantity <= 0` → 400;非 admin → 403。行為(atomic):`get_or_create` 該用戶 + 幣別錢包;`available += quantity`;建 `DepositWithdrawModel(direction=DEPOSIT, status=DONE)`;寫 `LedgerEntry(reason=DEPOSIT, balance_field=AVAILABLE, delta=+quantity, balance_after, ref_type="deposit_withdraw", ref_id=str(dw.id))`;回 200/201。
+**入金(admin-only)** `POST /api/user/wallet/deposit/`:做成 `WalletViewSet` 的 `@action(detail=False, methods=['post'])`,`permission_classes=[IsAdminUser]`。body:`{"user_id": <目標用戶>, "asset_type_id": <幣別>, "quantity": "<金額>"}`——入金對象取 body 的 `user_id`,不是 `request.user`。驗證:`quantity <= 0` → 400;非 admin → 403。行為(atomic):`get_or_create` 該用戶 + 幣別錢包;`available += quantity`;建 `DepositWithdrawModel(direction=DEPOSIT, status=DONE)`;寫 `LedgerEntry(reason=DEPOSIT, balance_field=AVAILABLE, delta=+quantity, balance_after, ref_type="DepositWithdrawModel", ref_id=str(dw.id))`;回 200/201。
 
 ### 7. `TRADING_FEE` 與 gas fee 的界線
 

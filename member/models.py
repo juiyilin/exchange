@@ -146,8 +146,8 @@ class KycRecordModel(BaseTimeModel):
 
     def save(self, *args, **kwargs):
         if self.pk:
-            raise ValueError(f"{self._meta.model_name} is append-only: 不可更新")
+            raise ValueError(f"{self.__class__.__name__} is append-only: 不可更新")
         return super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
-        raise ValueError(f"{self._meta.model_name} is append-only: 不可刪除")
+        raise ValueError(f"{self.__class__.__name__} is append-only: 不可刪除")

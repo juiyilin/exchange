@@ -23,9 +23,10 @@ docs/07-1_logging_audit_spec.md §4 / §4.1。請寫實作讓每條測試變綠�
      quantity<=0 → 400；無入金權 → 403。通過：get_or_create 錢包、available += quantity、
      建 DW(direction=DEPOSIT, DONE)、寫 LedgerEntry(reason=DEPOSIT, AVAILABLE, +quantity, 指回 DW)。
 
-關於 ref_type：規格建議用固定字串 "deposit_withdraw"；但你既有實作是用 `_meta.model_name`
-（order→"ordermodel"…）。本測試只硬性檢查「ref 指回那筆 DW（ref_id == str(dw.id)）」且「不再是 manual」，
-不鎖死 ref_type 的確切字串，讓你沿用既有風格即可。
+關於 ref_type：全專案統一為「來源 model 的 __class__.__name__」（如 DepositWithdrawModel、
+TransactionModel、OrderModel），無上游來源時為 "manual"。本測試檢查 ref_id == str(dw.id) 且
+ref_type == dw.__class__.__name__。★ 實作需把 ledger/models.py 內的 `_meta.model_name` 改成
+`__class__.__name__`（見 07-1 §3），改完此測試才會綠。
 
 choices 一律用字串值比對（"DEPOSIT"/"WITHDRAW"/"DONE"/"AVAILABLE"…）。
 ============================================================================
@@ -116,9 +117,8 @@ class WithdrawRecordsDWTest(DWBaseTestCase):
         )
         self.assertEqual(le.delta, D(-5000))
         self.assertEqual(le.balance_after, D(95000))
-        self.assertEqual(le.ref_id, str(dw.id))       # 關鍵：指回 DW 列
-        self.assertNotEqual(le.ref_type, "manual")    # 不再是 manual
-        self.assertTrue(le.ref_type)                  # 有值（規格建議 "deposit_withdraw"）
+        self.assertEqual(le.ref_id, str(dw.id))               # 關鍵：指回 DW 列
+        self.assertEqual(le.ref_type, dw.__class__.__name__)  # ref_type=來源 model 類別名(DepositWithdrawModel)
 
 
 # ============================================================================
@@ -153,7 +153,7 @@ class DepositEndpointTest(DWBaseTestCase):
         self.assertEqual(le.delta, D(100000))
         self.assertEqual(le.balance_after, D(100000))
         self.assertEqual(le.ref_id, str(dw.id))
-        self.assertNotEqual(le.ref_type, "manual")
+        self.assertEqual(le.ref_type, dw.__class__.__name__)
 
     def test_non_admin_forbidden(self):
         """一般用戶不能入金 → 403，且不產生任何餘額/紀錄。"""

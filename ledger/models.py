@@ -31,7 +31,7 @@ class LedgerEntryQuerySet(models.QuerySet):
             'balance_field': BalanceFieldType.AVAILABLE,
             'delta': -delta,
             'balance_after': wallet.available_balance,
-            'ref_type': order._meta.model_name,
+            'ref_type': order.__class__.__name__,
             'ref_id': str(order.id)
         }
         frozen_ledger_dict = {
@@ -41,7 +41,7 @@ class LedgerEntryQuerySet(models.QuerySet):
             'balance_field': BalanceFieldType.FROZEN,
             'delta': delta,
             'balance_after': wallet.frozen_balance,
-            'ref_type': order._meta.model_name,
+            'ref_type': order.__class__.__name__,
             'ref_id': str(order.id)
         }
         self.create(**available_ledger_dict)
@@ -67,7 +67,7 @@ class LedgerEntryQuerySet(models.QuerySet):
             'balance_field': BalanceFieldType.AVAILABLE,
             'delta': base_delta,
             'balance_after': buyer_base_wallet.available_balance,
-            'ref_type': transaction._meta.model_name,
+            'ref_type': transaction.__class__.__name__,
             'ref_id': str(transaction.id)
         }
         buyer_quote_ledger_dict = {
@@ -77,7 +77,7 @@ class LedgerEntryQuerySet(models.QuerySet):
             'balance_field': BalanceFieldType.FROZEN,
             'delta': -quote_delta,
             'balance_after': buyer_quote_wallet.frozen_balance,
-            'ref_type': transaction._meta.model_name,
+            'ref_type': transaction.__class__.__name__,
             'ref_id': str(transaction.id)
         }
         seller_base_ledger_dict = {
@@ -87,7 +87,7 @@ class LedgerEntryQuerySet(models.QuerySet):
             'balance_field': BalanceFieldType.FROZEN,
             'delta': -base_delta,
             'balance_after': seller_base_wallet.frozen_balance,
-            'ref_type': transaction._meta.model_name,
+            'ref_type': transaction.__class__.__name__,
             'ref_id': str(transaction.id)
         }
         seller_quote_ledger_dict = {
@@ -97,7 +97,7 @@ class LedgerEntryQuerySet(models.QuerySet):
             'balance_field': BalanceFieldType.AVAILABLE,
             'delta': quote_delta,
             'balance_after': seller_quote_wallet.available_balance,
-            'ref_type': transaction._meta.model_name,
+            'ref_type': transaction.__class__.__name__,
             'ref_id': str(transaction.id)
         }
         self.create(**buyer_base_ledger_dict)
@@ -124,7 +124,7 @@ class LedgerEntryQuerySet(models.QuerySet):
             'balance_field': BalanceFieldType.AVAILABLE,
             'delta': delta,
             'balance_after': wallet.available_balance,
-            'ref_type': order._meta.model_name,
+            'ref_type': order.__class__.__name__,
             'ref_id': str(order.id)
         }
         frozen_ledger_dict = {
@@ -134,7 +134,7 @@ class LedgerEntryQuerySet(models.QuerySet):
             'balance_field': BalanceFieldType.FROZEN,
             'delta': -delta,
             'balance_after': wallet.frozen_balance,
-            'ref_type': order._meta.model_name,
+            'ref_type': order.__class__.__name__,
             'ref_id': str(order.id)
         }
         self.create(**available_ledger_dict)
@@ -151,7 +151,7 @@ class LedgerEntryQuerySet(models.QuerySet):
             'balance_field': BalanceFieldType.AVAILABLE,
             'delta': delta,
             'balance_after': wallet.available_balance,
-            'ref_type': deposit._meta.model_name,
+            'ref_type': deposit.__class__.__name__,
             'ref_id': str(deposit.id)
         }
         self.create(**ledger_dict)
@@ -167,18 +167,19 @@ class LedgerEntryQuerySet(models.QuerySet):
             'balance_field': BalanceFieldType.AVAILABLE,
             'delta': -delta,
             'balance_after': wallet.available_balance,
-            'ref_type': withdraw._meta.model_name,
+            'ref_type': withdraw.__class__.__name__,
             'ref_id': str(withdraw.id)
         }
         self.create(**ledger_dict)
 
-    def get_user_total_amount(self, user, reason, date_from, date_to=''):
-        if not date_to:
+    def get_user_total_amount(self, user, reasons, date_from, date_to=''):
+        if date_to:  # 查詢一段時間
+            date_filter = {'created_at__range': [date_from, date_to]}
+        else:  # 查詢單一日期
             date_filter = {'created_at__date': date_from}
-        # TODO:有 date_to 時的filter
         return self.filter(
                 user_id=user.id,
-                reason=reason,
+                reason__in=reasons,
                 **date_filter
             ).select_related('asset_type').select_for_update().aggregate(
                 total=Coalesce(
@@ -204,7 +205,7 @@ class LedgerEntryModel(models.Model):
     delta = models.DecimalField(max_digits=20, decimal_places=2, verbose_name='變動量(有+-號)')
     balance_after = models.DecimalField(max_digits=20, decimal_places=2, verbose_name='balance_field變動後的值')
     ref_type = models.CharField(max_length=32, verbose_name='事件來源', help_text='用model名稱，沒有則為manual')
-    ref_id =models.CharField(max_length=32, verbose_name='事件來源id', help_text='用model id，沒有則為""，DEX時可存 hash')
+    ref_id = models.CharField(max_length=32, verbose_name='事件來源id', help_text='用model id，沒有則為""，DEX時可存 hash')
     created_at = models.DateTimeField(auto_now_add=True)
 
     objects = LedgerEntryManager()
@@ -215,8 +216,8 @@ class LedgerEntryModel(models.Model):
 
     def save(self, *args, **kwargs):
         if self.pk:
-            raise ValueError(f"{self._meta.model_name} is append-only: 不可更新，請寫一筆反向分錄")
+            raise ValueError(f"{self.__class__.__name__} is append-only: 不可更新，請寫一筆反向分錄")
         return super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
-        raise ValueError(f"{self._meta.model_name} is append-only: 不可刪除")
+        raise ValueError(f"{self.__class__.__name__} is append-only: 不可刪除")
