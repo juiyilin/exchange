@@ -32,7 +32,7 @@ def D(x):
 
 
 # 非同步化後，下單只 .delay() 丟任務。測試環境跑單元測試沒有 worker，
-# 用 ALWAYS_EAGER 讓 send_to_match_market 在當前進程同步執行
+# 用 ALWAYS_EAGER 讓 celery_send_to_match_market 在當前進程同步執行
 @override_settings(CELERY_TASK_ALWAYS_EAGER=True, CELERY_TASK_EAGER_PROPAGATES=True)
 class OrderCreateMatchingTest(APITestCase):
     def setUp(self):

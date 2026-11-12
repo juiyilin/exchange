@@ -77,19 +77,19 @@
 
 ### 2. 資料模型：成交（`TransactionModel`）
 
-| 欄位 | 型別 | 說明 |
-|---|---|---|
-| `transaction_number` | CharField(32), unique | 成交代號 |
-| `buy_order` | FK → OrderModel (related_name=buy_transactions) | 買單 |
-| `sell_order` | FK → OrderModel (related_name=sell_transactions) | 賣單 |
-| `quantity` | Decimal(20,2) | 成交數量 |
-| `price` | Decimal(20,2) | 成交價格 |
+| 欄位                 | 型別                                             | 說明     |
+| -------------------- | ------------------------------------------------ | -------- |
+| `transaction_number` | CharField(32), unique                            | 成交代號 |
+| `buy_order`          | FK → OrderModel (related_name=buy_transactions)  | 買單     |
+| `sell_order`         | FK → OrderModel (related_name=sell_transactions) | 賣單     |
+| `quantity`           | Decimal(20,2)                                    | 成交數量 |
+| `price`              | Decimal(20,2)                                    | 成交價格 |
 
 每撮合一次即產生一筆 `TransactionModel`；一張大單可對應多筆成交。
 
 ### 3. 分層與非同步任務
 
-核心邏輯 `match_order`／`cancel_order` 置於 `transaction/services.py`，為同步純函式，單元測試直接呼叫。`transaction/tasks.py` 僅放背景非同步處理的進入點 `send_to_match_market`（`@shared_task` 薄殼，轉呼叫 services）。
+核心邏輯 `match_order`／`cancel_order` 置於 `transaction/services.py`，為同步純函式，單元測試直接呼叫。`transaction/tasks.py` 僅放背景非同步處理的進入點 `celery_send_to_match_market`（`@shared_task` 薄殼，轉呼叫 services）。
 
 - 撮合走背景非同步處理：下單負責「驗證＋凍結＋存單」，隨後將撮合工作交付背景佇列，API 立即回應「訂單已建立」，由背景 worker 完成撮合。
 - 取消訂單維持同步：view 直接呼叫 `cancel_order` service。
@@ -123,10 +123,10 @@ TradingPair（閘門） → Order（訂單列） → Wallet（錢包列）
 
 本鐵則適用於所有訂單簿寫入者，不只 `match_order`：
 
-| 流程 | 依序取 |
-|---|---|
+| 流程          | 依序取                         |
+| ------------- | ------------------------------ |
 | `match_order` | pair → taker/maker 訂單 → 錢包 |
-| 取消訂單 | pair → 該訂單 → 錢包 |
+| 取消訂單      | pair → 該訂單 → 錢包           |
 
 取消訂單的取鎖細節：須先知道訂單所屬交易對才能鎖 pair，但不可先鎖訂單（否則順序反）。做法為先不加鎖讀出 `trading_pair_id`，用它鎖 pair，再以 `select_for_update` 鎖訂單並重新檢查狀態與擁有權。此不加鎖的預讀是安全的，因為 `trading_pair` 建立後永不改變，僅用於決定「鎖哪一列」，授權與狀態判斷都在取得鎖之後才進行。
 

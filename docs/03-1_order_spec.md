@@ -65,17 +65,17 @@
 
 #### OrderModel
 
-| 欄位                  | 型別                                              | 說明                               |
-| --------------------- | ------------------------------------------------- | ---------------------------------- |
-| `order_number`        | unique                                            | 訂單代號，預設 `generate_hex_uuid` |
-| `user`                | FK → User                                         | 下單者                             |
-| `trading_pair`        | FK → TradingPairModel (related_name=`trading_pair_orders`) | 交易對                    |
-| `trading_pair_symbol` | CharField                                         | 交易對代號                         |
-| `quantity`            | Decimal(20,2)                                     | 數量（指 base_currency 的數量）    |
-| `price`               | Decimal(20,2)                                     | 價格                               |
-| `order_type`          | choices `OrderType`（BUY/SELL）                   | 買/賣                              |
-| `status`              | choices `OrderStatus`                             | 訂單狀態，預設 `PENDING`           |
-| `ordered_at`          | DateTime                                          | 下單時間                           |
+| 欄位                  | 型別                                                       | 說明                               |
+| --------------------- | ---------------------------------------------------------- | ---------------------------------- |
+| `order_number`        | unique                                                     | 訂單代號，預設 `generate_hex_uuid` |
+| `user`                | FK → User                                                  | 下單者                             |
+| `trading_pair`        | FK → TradingPairModel (related_name=`trading_pair_orders`) | 交易對                             |
+| `trading_pair_symbol` | CharField                                                  | 交易對代號                         |
+| `quantity`            | Decimal(20,2)                                              | 數量（指 base_currency 的數量）    |
+| `price`               | Decimal(20,2)                                              | 價格                               |
+| `order_type`          | choices `OrderType`（BUY/SELL）                            | 買/賣                              |
+| `status`              | choices `OrderStatus`                                      | 訂單狀態，預設 `PENDING`           |
+| `ordered_at`          | DateTime                                                   | 下單時間                           |
 
 方向與幣別由 `trading_pair`（`base_currency` / `quote_currency`）搭配 `order_type` 表示。對照交易對 BASE/QUOTE:
 
@@ -145,7 +145,7 @@
 4. `transfer_to_frozen(wallet, required_balance)`:可用 −= 金額、凍結 += 金額。
 5. 保存訂單。
 6. 以 `LedgerEntryModel.create_order_ledgers()` 寫入帳本。
-7. 交易 commit 後,`send_to_match_market.delay(order.id, order.trading_pair.id)` 丟撮合任務。
+7. 交易 commit 後,`celery_send_to_match_market.delay(order.id, order.trading_pair.id)` 丟撮合任務。
 
 端點與查詢:
 
