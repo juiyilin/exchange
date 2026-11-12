@@ -17,3 +17,29 @@ http://127.0.0.1:8000/admin/，測試帳號root，測試密碼admin12345
 uv run python manage.py test
 uv run manage.py test transaction.tests.test_orders
 ```
+
+## Celery
+
+Starting Celery Workers
+
+```bash
+uv run celery -A exchange worker --loglevel=INFO
+```
+
+或
+
+```bash
+uv run celery -A exchange worker --pool=threads --concurrency=4 --loglevel=info
+```
+
+Starting Celery Beat
+
+```bash
+uv run celery -A exchange beat --loglevel=INFO
+```
+
+Start Both Celery Beat and Celery Workers
+
+```bash
+uv run celery -A exchange worker --beat --loglevel=INFO
+```
