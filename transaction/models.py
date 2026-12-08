@@ -43,8 +43,8 @@ class OrderModel(BaseTimeModel):
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, verbose_name="用戶")
     trading_pair = models.ForeignKey(TradingPairModel, on_delete=models.SET_NULL, null=True, related_name="trading_pair_orders", verbose_name="幣對")
     trading_pair_symbol = models.CharField(max_length=20, default='', verbose_name='幣對名稱')
-    quantity = models.DecimalField(max_digits=20, decimal_places=2, verbose_name="數量")
-    price = models.DecimalField(max_digits=20, decimal_places=2, verbose_name="價格")
+    quantity = models.DecimalField(max_digits=36, decimal_places=18, verbose_name="數量")
+    price = models.DecimalField(max_digits=36, decimal_places=18, verbose_name="價格")
     order_type = models.CharField(choices=OrderType.choices, max_length=10, verbose_name="訂單類型", help_text="例如：買、賣等")
     status = models.CharField(choices=OrderStatus.choices, default=OrderStatus.PENDING, max_length=20, verbose_name="訂單狀態", help_text="例如：等待中、部分成交、已取消等")
     ordered_at = models.DateTimeField(default=timezone.now, verbose_name='下單時間')
@@ -104,8 +104,8 @@ class TransactionModel(BaseTimeModel):
     transaction_number = models.CharField(default=generate_hex_uuid, max_length=32, unique=True, verbose_name="交易代號")
     buy_order = models.ForeignKey(OrderModel, on_delete=models.SET_NULL, null=True, related_name="buy_transactions", verbose_name="買單")
     sell_order = models.ForeignKey(OrderModel, on_delete=models.SET_NULL, null=True, related_name="sell_transactions", verbose_name="賣單")
-    quantity = models.DecimalField(max_digits=20, decimal_places=2, verbose_name="成交數量")
-    price = models.DecimalField(max_digits=20, decimal_places=2, verbose_name="成交價格")
+    quantity = models.DecimalField(max_digits=36, decimal_places=18, verbose_name="成交數量")
+    price = models.DecimalField(max_digits=36, decimal_places=18, verbose_name="成交價格")
 
     class Meta:
         verbose_name = "交易"

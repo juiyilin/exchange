@@ -105,15 +105,9 @@ class WalletManager(models.Manager.from_queryset(WalletQuerySet)):
 
 class WalletModel(BaseTimeModel):
     user = models.ForeignKey(User, on_delete=models.CASCADE)
-    asset_type = models.ForeignKey(
-        CurrencyModel, on_delete=models.CASCADE, verbose_name="資產類型"
-    )
-    available_balance = models.DecimalField(
-        max_digits=20, decimal_places=2, default=0, verbose_name="可用餘額"
-    )
-    frozen_balance = models.DecimalField(
-        max_digits=20, decimal_places=2, default=0, verbose_name="凍結餘額"
-    )
+    asset_type = models.ForeignKey(CurrencyModel, on_delete=models.CASCADE, verbose_name="資產類型")
+    available_balance = models.DecimalField(max_digits=36, decimal_places=18, default=0, verbose_name="可用餘額")
+    frozen_balance = models.DecimalField(max_digits=36, decimal_places=18, default=0, verbose_name="凍結餘額")
 
     objects = WalletManager()
 

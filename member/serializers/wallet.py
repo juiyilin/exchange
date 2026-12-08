@@ -14,7 +14,7 @@ class WalletSerializer(serializers.ModelSerializer):
 
 class WithdrawSerializer(serializers.Serializer):
     asset_type_id = serializers.IntegerField()
-    quantity = serializers.DecimalField(max_digits=20, decimal_places=2, min_value=0)
+    quantity = serializers.DecimalField(max_digits=36, decimal_places=18, min_value=0)
 
     def validate_quantity(self, value):
         if value == 0:
