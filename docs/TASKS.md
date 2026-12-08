@@ -17,21 +17,17 @@
 
 ---
 
-## 目前進度（最後更新：**🔧 金額精度 migration（範圍二前置）——全系統金額欄位 `Decimal(20,2)` → `Decimal(36,18)`，model／migration／`WithdrawSerializer` 已改並 stage，等測試全綠後 commit。**）
+## 目前進度（最後更新：**✅ 監控 detail 金額字串去尾零——T1／T2 的 `detail` 金額字串改為一般十進位寫法，`python manage.py test monitoring` 全綠（49 條）。**）
 
-當前任務（規格：`01-2` 開發方 §2「精度 migration」；需求方 §3「金額精度需求」）：
+當前任務（規格：`10-1` 開發方 §3「金額字串格式」）：
 
-- [x] 規格 `01-2` 開發方 §2：定案方案一、列出適用欄位與驗收條件（Claude 完成）。
-- [x] 測試 `ledger/tests/test_precision.py`：satoshi／18 位小數對錢包、訂單、成交、帳本分錄、出入金金額 round-trip；`WithdrawSerializer` 收 satoshi（Claude 完成）。
-- [x] **（使用者）** 改 `WalletModel`、`OrderModel`、`TransactionModel`、`DepositWithdrawModel`、`LedgerEntryModel` 金額欄位為 `(36,18)`，並產生 migration（`member` 0014、`transaction` 0010、`ledger` 0003）。
-- [x] **（使用者）** `WithdrawSerializer.quantity` 放寬為 `(36,18)`。
-- [x] 同步其他規格的欄位型別與精度描述（`01-1`、`02-1`、`03-1`、`04-1`、`06-2`、`07-1`；Claude 完成）。
-- [ ] **（使用者）** `migrate` 後跑 `python manage.py test ledger member transaction monitoring` 全綠。
-- [ ] **（使用者，可選）** 檢查 `monitoring` 可疑交易 `detail.amount`：`quantity×price×fiat_rate` 的小數位數變成 18+18+2=38 位，`str()` 後會帶一長串尾零；要不要在存入前 `quantize` 由你決定。
+- [x] 規格 `10-1`：`detail` 金額字串格式（去尾零、不得科學記號、不得捨入有效位）（Claude 完成）。
+- [x] 測試 `monitoring/tests/test_monitoring.py` 的 `S22DetailAmountFormatTest`（3 條，含 T1／T2 `transactions` 快照欄位）（Claude 完成）。
+- [x] **（使用者）** `monitoring/services.py` 的 T1／T2 evaluator：存進 `detail` 前把金額轉成符合格式的字串（T1 的 `amount`、`quantity`、`price`、`fiat_value`；T2 的 `amount`、`quantity`、`price`、`fiat_value`）。
+- [x] **（使用者）** 跑 `python manage.py test monitoring` 全綠。
 
-> 下一步（精度完成後）：M8 其餘項目，從「幣別加鏈上屬性」（`01-2` §4／開發方 §1、§3）開始。
->
-> 前一里程碑：✅ 交易監控 / 可疑交易（AML/KYT）完成（`monitoring` app，S22 T1/T2），可選後續：S21/S2A 其他情境、admin 註冊、seed 示範資料。
+> 前一任務：✅ 金額精度 migration（`01-2` 開發方 §2），全系統金額欄位已為 `Decimal(36,18)`（commit `1b3cd59`、`0c8a4bc`）。
+> 下一步：M8 其餘項目，從「幣別加鏈上屬性」（`01-2` §4／開發方 §1、§3）開始。
 
 ---
 

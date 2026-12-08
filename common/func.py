@@ -23,3 +23,11 @@ def verify_totp(user_totp_secret, totp):
     if settings.DEBUG:
         return True
     return pyotp.TOTP(user_totp_secret).verify(totp, valid_window=1)
+
+def format_decimal(value):
+    """
+    將Decimal轉成字串，並去除多餘的零
+    normalize() 去除多餘的零，但會轉成科學記號，類似1.2E+7
+    用format將科學記號格式化輸出成小數
+    """
+    return format(value.normalize(), 'f')

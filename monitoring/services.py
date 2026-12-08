@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.db import models
 from django.db.models import F, Q, Case, Sum, When
+from common.func import format_decimal
 from monitoring.models import SuspiciousRuleModel, SuspiciousCaseModel
 from transaction.models import TransactionModel
 from django.utils import timezone
@@ -48,8 +49,8 @@ def evaluate_s22_t1(transaction, rule):
                     order_type = _transaction.sell_order.order_type
                 detail_transactions.append(
                         {
-                            'id': _transaction.id, 'order_type': order_type, 'quantity': str(_transaction.quantity),
-                            'price': str(_transaction.price), 'fiat_value': str(amount), 'at': _transaction.created_at.isoformat()
+                            'id': _transaction.id, 'order_type': order_type, 'quantity': format_decimal(_transaction.quantity),
+                            'price': format_decimal(_transaction.price), 'fiat_value': format_decimal(amount), 'at': _transaction.created_at.isoformat()
                         }
                     )
 
@@ -57,7 +58,7 @@ def evaluate_s22_t1(transaction, rule):
                 detail = {
                     'window': [user.date_joined.isoformat(), (user.date_joined + timedelta(days=params['window_days'])).isoformat()],
                     'threshold': threshold,
-                    'amount': str(total_amount),
+                    'amount': format_decimal(total_amount),
                     'transactions': detail_transactions
                 }
                 SuspiciousCaseModel.objects.get_or_create(user=user, rule=rule, ref_id=str(transaction.id),
@@ -125,11 +126,12 @@ def evaluate_s22_t2(transaction, rule):
             detail = {
                 'window': [window_start.isoformat(), anchor_time.isoformat()],
                 'threshold': threshold,
-                'amount': str(total_amount),
+                'amount': format_decimal(total_amount),
                 'transactions': [{
                     'id': t.id, 'order_type': t.buy_order.order_type if t.buy_order.user == user else t.sell_order.order_type,
-                    'quantity': str(t.quantity), 'price': str(t.price),
-                    'fiat_value': str(t.quantity * t.price * (t.buy_order.trading_pair.quote_currency.fiat_rate if t.buy_order.user == user else t.sell_order.trading_pair.quote_currency.fiat_rate)),
+                    'quantity': format_decimal(t.quantity),
+                    'price': format_decimal(t.price),
+                    'fiat_value': format_decimal((t.quantity * t.price * (t.buy_order.trading_pair.quote_currency.fiat_rate if t.buy_order.user == user else t.sell_order.trading_pair.quote_currency.fiat_rate))),
                     'at': t.created_at.isoformat()
                 } for t in window_hours_transactions]
             }

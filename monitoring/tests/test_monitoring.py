@@ -281,6 +281,47 @@ class S22ValuationTest(S22EvaluatorBase):
         self.assertEqual(self._cases(u, rule=self.t1).count(), 1)
 
 
+class S22DetailAmountFormatTest(S22EvaluatorBase):
+    """
+    detail 內金額字串的格式契約（規格 10-1 §3 detail 範例）。
+
+    金額欄位精度為 Decimal(36,18)，相乘後小數位數會累加（quantity 18 + price 18 + fiat_rate 2 = 38 位），
+    直接 str() 會帶一長串尾零。detail 存的是給審核人員看的快照，金額字串須為「一般十進位寫法」：
+      - 去掉小數尾零（整數不留小數點）；
+      - 不得出現科學記號（如 "1.2E+7"）；
+      - 有效小數位不得被四捨五入掉。
+    """
+
+    def test_T1_detail_amounts_have_no_trailing_zeros(self):
+        u = self._user("newbie", KycTierLevel.HIGH, joined=self.base - timedelta(days=1))
+        tx = self._tx(u, "0.5", 24000000, self.base)  # 0.5 × 24,000,000 × 1 = 12,000,000
+        evaluate_transaction(tx)
+        detail = self._cases(u, rule=self.t1).get().detail
+        self.assertEqual(detail["amount"], "12000000")
+        snap = next(t for t in detail["transactions"] if str(t["id"]) == str(tx.id))
+        self.assertEqual(snap["quantity"], "0.5")
+        self.assertEqual(snap["price"], "24000000")
+        self.assertEqual(snap["fiat_value"], "12000000")
+
+    def test_T1_detail_amount_keeps_significant_decimals(self):
+        u = self._user("newbie", KycTierLevel.HIGH, joined=self.base - timedelta(days=1))
+        evaluate_transaction(self._tx(u, "0.5", 24000001, self.base))  # = 12,000,000.5
+        detail = self._cases(u, rule=self.t1).get().detail
+        self.assertEqual(detail["amount"], "12000000.5")
+
+    def test_T2_detail_amount_has_no_trailing_zeros(self):
+        u = self._user("dormant", KycTierLevel.HIGH, joined=self.base - timedelta(days=800))
+        self._tx(u, 1, 100, self.base - timedelta(days=240))
+        trigger = self._tx(u, "1.5", 800000, self.base - timedelta(hours=2))  # 1.5 × 800,000 = 1,200,000
+        evaluate_transaction(trigger)
+        detail = self._cases(u, rule=self.t2).get().detail
+        self.assertEqual(detail["amount"], "1200000")
+        snap = next(t for t in detail["transactions"] if str(t["id"]) == str(trigger.id))
+        self.assertEqual(snap["quantity"], "1.5")
+        self.assertEqual(snap["price"], "800000")
+        self.assertEqual(snap["fiat_value"], "1200000")
+
+
 class S22MultiplicityAndRetryTest(S22EvaluatorBase):
     def test_distinct_transactions_create_separate_cases(self):
         """不同成交各自命中同一子規則 → 各建一列（走法一：不聚合）。"""

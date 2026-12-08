@@ -206,6 +206,8 @@ for tx_id in new_transaction_ids:
 }
 ```
 
+**金額字串格式**：`detail` 內的 `amount` 及 `transactions[]` 的 `quantity`、`price`、`fiat_value` 一律為一般十進位寫法——去掉小數尾零（整數不留小數點）、不得使用科學記號、有效小數位不得被捨入（例：`"12000000"`、`"0.5"`、`"12000000.5"`）。驗收見 `monitoring/tests/test_monitoring.py` 的 `S22DetailAmountFormatTest`。
+
 `detail` 只存「命中當下會變動的執行結果」；**「命中哪條子規則」不放這裡**——那是穩定身分，已由 `case.rule` FK 記錄（讀 `case.rule.code`），不重複存。但 `threshold` 要快照：`rule.params` 之後可能調整，凍結當時套用的門檻，事後才對得上「當初為何命中」。`transactions` 是命中證據——即使日後重算，審核人員仍看得到當時是哪幾筆、各多少、何時成交湊出來的；`ref_id` 只是最後壓過門檻的那一筆（線索），完整清單在 `detail.transactions`。（若擔心筆數過多、`detail` 太大，可只存 `id` 清單、審核時再依 id 撈明細；範圍一先存精簡快照即可。）
 
 > 「月」的實作可用 `dateutil.relativedelta` 或以 30 天近似；測試取遠離邊界的時間點（靜止 240 天、非靜止 90 天）以免耦合到此細節。
