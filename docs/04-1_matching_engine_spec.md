@@ -82,8 +82,8 @@
 | `transaction_number` | CharField(32), unique                            | 成交代號 |
 | `buy_order`          | FK → OrderModel (related_name=buy_transactions)  | 買單     |
 | `sell_order`         | FK → OrderModel (related_name=sell_transactions) | 賣單     |
-| `quantity`           | Decimal(20,2)                                    | 成交數量 |
-| `price`              | Decimal(20,2)                                    | 成交價格 |
+| `quantity`           | Decimal(36,18)                                    | 成交數量 |
+| `price`              | Decimal(36,18)                                    | 成交價格 |
 
 每撮合一次即產生一筆 `TransactionModel`；一張大單可對應多筆成交。
 

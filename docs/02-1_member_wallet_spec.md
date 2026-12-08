@@ -97,8 +97,8 @@ TOTP 密鑰以 `Fernet` 對稱加密儲存,金鑰（`FERNET_KEY`）放設定／�
 |---|---|---|
 | `user` | FK → User | 擁有者 |
 | `asset_type` | FK → CurrencyModel | 哪種幣 |
-| `available_balance` | Decimal(20,2) | 可用餘額 |
-| `frozen_balance` | Decimal(20,2) | 凍結餘額 |
+| `available_balance` | Decimal(36,18) | 可用餘額 |
+| `frozen_balance` | Decimal(36,18) | 凍結餘額 |
 
 約束：`unique_together = (user, asset_type)` — 每人每幣只能有一個錢包,為 DB 層防線,避免同一人同一幣出現兩個錢包導致餘額分裂。
 
@@ -167,9 +167,9 @@ member 這邊須知:`transfer_to_frozen`(FREEZE)、`transfer_asset`(SETTLE)、`r
 
 `withdraw` 刻意相反:用 `.get()`,錢包不存在直接回 400。語意不同——收錢時沒錢包是正常的（該建）,出金時沒錢包代表根本沒有這種幣（該擋）。第 3 節「註冊時建初始錢包」與本節不衝突:前者是為讓新用戶錢包列表非空（UX）,`get_or_create` 則是不論有無預建都不會出錯的底層保險。
 
-### 8. 精度（未做,範圍二阻擋項）
+### 8. 精度
 
-`decimal_places=2` 對 BTC 不足:1 satoshi（0.00000001 BTC）會被存成 0.00,直接弄丟用戶的錢。範圍一為模擬帳本、金額皆整數級,暫時無害,但這是跨全系統的 migration（錢包／訂單／成交／帳本全都要改）,必須在碰真錢之前完成。詳見 `01-2` §3。
+`available_balance`、`frozen_balance` 為 `Decimal(36,18)`,可精確保留 1 satoshi（0.00000001）乃至 18 位小數,不得截斷。出金的 `WithdrawSerializer.quantity` 須接受同等精度。此為跨全系統一致的精度（錢包／訂單／成交／帳本）,詳見 `01-2` 開發方 §2。
 
 ### 9. 身份組與授權
 

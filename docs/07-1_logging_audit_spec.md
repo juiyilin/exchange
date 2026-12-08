@@ -65,8 +65,8 @@
 | `asset_type` | FK → CurrencyModel | 哪種幣。只 FK 到 User + CurrencyModel,不要 FK 到 `WalletModel`(見 §3) |
 | `reason` | choices | 變動原因:`FREEZE`(下單凍結)、`UNFREEZE`(取消解凍)、`SETTLE`(撮合成交結算)、`REFUND`(多凍結退款)、`DEPOSIT`(入金)、`WITHDRAW`(出金)、`TRADING_FEE`(交易手續費) |
 | `balance_field` | choices | 動到哪個欄位:`AVAILABLE` / `FROZEN` |
-| `delta` | Decimal(20,2) | 變動量,帶正負號(+ 增、− 減) |
-| `balance_after` | Decimal(20,2) | 該欄位變動後的值(當下快照) |
+| `delta` | Decimal(36,18) | 變動量,帶正負號(+ 增、− 減) |
+| `balance_after` | Decimal(36,18) | 該欄位變動後的值(當下快照) |
 | `ref_type` | CharField | 來源事件類型＝來源 model 的 `__class__.__name__`(類別名):`OrderModel` / `TransactionModel` / `DepositWithdrawModel`;無上游來源時 `manual`。軟參照(純字串),不要 FK(見 §3) |
 | `ref_id` | CharField | 來源事件的 id;存 `str(pk)` 即可,不要 FK |
 | `created_at` | DateTime(auto_now_add) | 何時 |

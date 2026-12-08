@@ -3,7 +3,7 @@
 > 上層文件：`00_overall_spec.md`　**範圍一前篇：`01-1_currency_spec.md`**
 > 相關：`06-2_deposit_withdraw_spec.md`（鏈上入出金會用到本規格所有屬性）
 >
-> **狀態：設計文件，尚未實作。**
+> **狀態：部分實作——開發方 §2 精度 migration 已完成；其餘仍為設計文件，尚未實作。**
 
 ## 一、需求方規格
 
@@ -60,13 +60,35 @@
 - 幣別唯一鍵改為 `(code, chain)` 的組合（`unique_together`），使「不同鏈上的同代號幣」成為各自獨立的幣別資料列。
 - 替代方案：拆分為「資產（Asset）」與「該資產在某鏈上的發行（Token）」兩層模型，較正規但改動較大；本規格採在 `CurrencyModel` 加 `chain` 欄位的做法。
 
-### 2. 精度 migration（跨全系統）
+### 2. 精度 migration（跨全系統）（已實作）
 
-金額欄位在範圍一為 `DecimalField(max_digits=20, decimal_places=2)`，僅 2 位小數，無法表示鏈上最小單位。升級須執行一次跨錢包、訂單、成交、帳本的全系統 migration，並在持有真實資產前完成。三種可選方案（屆時定案）：
+範圍一的金額欄位為 `DecimalField(max_digits=20, decimal_places=2)`，僅 2 位小數，無法表示鏈上最小單位，須在持有真實資產前以一次跨錢包、訂單、成交、帳本的 migration 調整。評估過的方案：
 
-1. **擴大 `decimal_places`**（如 8 或 18），並同步加大 `max_digits`（例如 `max_digits=36, decimal_places=18`），避免整數位不足。
+1. **擴大 `decimal_places`**，並同步加大 `max_digits`，避免整數位不足。
 2. **以幣別各自精度驗證顯示**：由 `CurrencyModel.decimals` 決定顯示與驗證精度，DB 統一採一個足夠大的精度儲存。
-3. **改以整數儲存最小單位**（如以 `BigInteger` 存 wei / satoshi），顯示時再換算；最不易出錯，但全系統金額運算須改寫。
+3. **改以整數儲存最小單位**（如以 `BigInteger` 存 wei / satoshi），顯示時再換算；全系統金額運算須改寫。
+
+**定案：方案一**，全域採 `Decimal(max_digits=36, decimal_places=18)`。18 位小數涵蓋 BTC(8)、USDT(6)、ETH(18) 等常見幣別；金額運算維持 `Decimal`，不需改寫。方案二的每幣別驗證精度可日後疊加。
+
+**適用欄位**（`DecimalField(20,2)` → `(36,18)`）：
+
+| 位置 | 欄位 |
+|---|---|
+| `WalletModel` | `available_balance`、`frozen_balance` |
+| `OrderModel` | `quantity`、`price` |
+| `TransactionModel` | `quantity`、`price` |
+| `DepositWithdrawModel` | `amount` |
+| `LedgerEntryModel` | `delta`、`balance_after` |
+| `WithdrawSerializer` | `quantity`（須接受 satoshi 級出金，不得截斷為 0 而被拒） |
+
+匯率 `fiat_rate` 非鏈上金額，不在適用範圍。
+
+**約束**：
+
+- 欄位加寬為無損變更，既有資料不得改變數值。
+- 金額全程使用 `Decimal`，不得經 `float` 轉型。
+
+**驗收（`ledger/tests/test_precision.py`）**：以 `0.00000001`（satoshi）與 `0.000000000000000001`（18 位）寫入錢包餘額、訂單、成交、帳本分錄、出入金金額後重新讀出，值須完全相等；`WithdrawSerializer` 須接受 `"0.00000001"` 並驗證為該值。
 
 ### 3. `CurrencyModel` 擴充欄位
 

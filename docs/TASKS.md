@@ -17,15 +17,21 @@
 
 ---
 
-## 目前進度（最後更新：**✅ 交易監控 / 可疑交易（AML/KYT）完成——`monitoring` app 全數實作、`python manage.py test monitoring` 全綠。S22 的 T1(新戶突增)/T2(靜止戶突增) evaluator、成交旁路 Celery 掛鉤、防重送、合規審核端點（summary 依人聚合、`?user=` drill-down、clear/report 批次結案）皆到位。下一步（可選）：S21/S2A 其他情境、admin 註冊、seed 示範資料。**）
+## 目前進度（最後更新：**🔧 金額精度 migration（範圍二前置）——全系統金額欄位 `Decimal(20,2)` → `Decimal(36,18)`，model／migration／`WithdrawSerializer` 已改並 stage，等測試全綠後 commit。**）
 
-當前任務（規格：`08-1` §10.1；里程碑歷史見下方「KYC-B」區塊）：
+當前任務（規格：`01-2` 開發方 §2「精度 migration」；需求方 §3「金額精度需求」）：
 
-- [x] 規格 `08-1` §10.1：下單閘門位置、403、blast radius、與出金閘門對照。
-- [x] 測試 `transaction/tests/test_order_kyc_gate.py`（UNVERIFIED/VERIFYING/REJECTED/無 profile 下單→403 且錢不動、APPROVED→201）;並補 `test_orders`/`test_order_create_matching` 的 setUp 給 APPROVED。
-- [x] **（使用者）** `OrderViewSet.create` 開頭加閘門：未 APPROVED → 拒絕下單（動錢之前，同 `withdraw`）。跑 `member`＋`transaction` 全套測試轉綠。
+- [x] 規格 `01-2` 開發方 §2：定案方案一、列出適用欄位與驗收條件（Claude 完成）。
+- [x] 測試 `ledger/tests/test_precision.py`：satoshi／18 位小數對錢包、訂單、成交、帳本分錄、出入金金額 round-trip；`WithdrawSerializer` 收 satoshi（Claude 完成）。
+- [x] **（使用者）** 改 `WalletModel`、`OrderModel`、`TransactionModel`、`DepositWithdrawModel`、`LedgerEntryModel` 金額欄位為 `(36,18)`，並產生 migration（`member` 0014、`transaction` 0010、`ledger` 0003）。
+- [x] **（使用者）** `WithdrawSerializer.quantity` 放寬為 `(36,18)`。
+- [x] 同步其他規格的欄位型別與精度描述（`01-1`、`02-1`、`03-1`、`04-1`、`06-2`、`07-1`；Claude 完成）。
+- [ ] **（使用者）** `migrate` 後跑 `python manage.py test ledger member transaction monitoring` 全綠。
+- [ ] **（使用者，可選）** 檢查 `monitoring` 可疑交易 `detail.amount`：`quantity×price×fiat_rate` 的小數位數變成 18+18+2=38 位，`str()` 後會帶一長串尾零；要不要在存入前 `quantize` 由你決定。
 
-> 下一步（B1 完成後）：B2 分級額度，需先定案 3 個設計決策（計價單位 / 時間窗 / 計量來源），見 `08-1` §10.2。
+> 下一步（精度完成後）：M8 其餘項目，從「幣別加鏈上屬性」（`01-2` §4／開發方 §1、§3）開始。
+>
+> 前一里程碑：✅ 交易監控 / 可疑交易（AML/KYT）完成（`monitoring` app，S22 T1/T2），可選後續：S21/S2A 其他情境、admin 註冊、seed 示範資料。
 
 ---
 
@@ -436,7 +442,7 @@
 > 範圍二的設計文件已寫齊，動工前**先讀那四份**。核心心法：**只換觸發器與憑據，入金/出金的核心邏輯不變**；
 > 訂單/撮合/結算（`03`/`04`/`05`）**一行都不用改**。
 
-- [ ] **⚠️ 先處理精度**（`01-2` §3）：現在金額全是 `Decimal(20,2)`，只有 2 位小數 → **BTC 的 1 satoshi 會被存成 0.00，直接弄丟用戶的錢**。這是跨全系統的 migration（錢包/訂單/成交/帳本），**必須在碰真錢之前做完**。
+- [x] **⚠️ 先處理精度**（`01-2` §3／開發方 §2）：金額欄位已由 `Decimal(20,2)` 全面改為 `Decimal(36,18)`（錢包/訂單/成交/帳本/出入金），satoshi 不再被截成 0.00；守門測試 `ledger/tests/test_precision.py`。
 - [ ] 幣別加鏈上屬性（`01-2` §4）：`chain`、`is_native`、`contract_address`、`decimals`、`min_confirmations`、入出金開關;唯一鍵從 `code` 改成 `(code, chain)`
 - [ ] 充值地址（`02-2`）：`DepositAddressModel` + HD wallet 派生（只存 `derivation_index`，私鑰不進 DB）;`GET /api/deposit/address/`
 - [ ] 鏈上入金（`06-2` §2）：監聽服務 → 建 DW(PENDING) → 等 `min_confirmations` → 呼叫**範圍一同一個入金核心函式**入帳 → DONE

@@ -71,8 +71,8 @@
 | `user`                | FK → User                                                  | 下單者                             |
 | `trading_pair`        | FK → TradingPairModel (related_name=`trading_pair_orders`) | 交易對                             |
 | `trading_pair_symbol` | CharField                                                  | 交易對代號                         |
-| `quantity`            | Decimal(20,2)                                              | 數量（指 base_currency 的數量）    |
-| `price`               | Decimal(20,2)                                              | 價格                               |
+| `quantity`            | Decimal(36,18)                                              | 數量（指 base_currency 的數量）    |
+| `price`               | Decimal(36,18)                                              | 價格                               |
 | `order_type`          | choices `OrderType`（BUY/SELL）                            | 買/賣                              |
 | `status`              | choices `OrderStatus`                                      | 訂單狀態，預設 `PENDING`           |
 | `ordered_at`          | DateTime                                                   | 下單時間                           |
